@@ -1,0 +1,835 @@
+# RMPP-Technical Board Tool
+# Copyright (C) 2026 itsnymmeria
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+# GNU General Public License for more details.
+#
+# You should have received a copy of the GNU General Public License
+# along with this program. If not, see <https://www.gnu.org/licenses/>.
+
+VERSION 3.30.0.120
+
+AFFECT /qml/device/view/documentview/DocumentView.qml
+    TRAVERSE FocusScope#root
+        LOCATE AFTER ALL
+        INSERT {
+            Item {
+                id: techBoard
+                width: root.width
+                height: root.height
+                z: 1
+                property bool boardActive: false
+                property bool menuOpen: false
+                property bool popoverHide: false
+                property bool useInches: false
+                property bool showHRuler: true
+                property bool showVRuler: true
+                property bool showAngleMeter: true
+                property var pageHost: null
+                property string currentDocId: ""
+                property var docStateMap: ({})
+                property real pX: 0
+                property real pY: 0
+                property real pW: 1620
+                property real pH: 2160
+                property real pScale: Math.max(0.1, pW / 1620.0)
+                property real endSpanW: 6480
+                property real endSpanH: 16384
+                property var zoomObj: null
+                property real pageZoom: (zoomObj && zoomObj.zoomLevel > 0) ? zoomObj.zoomLevel : 1.0
+                function clampX(val, w) {
+                    return Math.max(124, Math.min(techBoard.width - w - 4, val));
+                }
+                function clampY(val, h) {
+                    return Math.max(150, Math.min(techBoard.height - h - 4, val));
+                }
+                function findNodeByProp(o, prop, d, maxD) {
+                    if (!o || d > maxD) return null;
+                    try {
+                        if (prop === "pageBorderRect" && o.pageBorderRect && typeof o.pageBorderRect.width === "number" && o.pageBorderRect.width > 0) return o;
+                        if (prop === "zoomLevel" && typeof o.zoomLevel === "number" && typeof o.zoomMin === "number") return o;
+                        if (o.children) {
+                            for (var c = 0; c < o.children.length; c++) {
+                                var found = findNodeByProp(o.children[c], prop, d + 1, maxD);
+                                if (found) return found;
+                            }
+                        }
+                    } catch (e) {}
+                    return null;
+                }
+                function detectDocId() {
+                    var keys = ["documentId", "docId", "uuid", "filePath", "documentPath", "title"];
+                    var queue = [root, pageHost, zoomObj];
+                    for (var q = 0; q < queue.length; q++) {
+                        var cur = queue[q];
+                        for (var hop = 0; cur && hop < 5; hop++) {
+                            for (var k = 0; k < keys.length; k++) {
+                                try {
+                                    var v = cur[keys[k]];
+                                    if (v !== undefined && v !== null && String(v).length > 0 && typeof v !== "function") {
+                                        return String(v);
+                                    }
+                                } catch (e) {}
+                            }
+                            try { cur = cur.parent; } catch (e2) { break; }
+                        }
+                    }
+                    return "default_note";
+                }
+                function saveDocState(docKey) {
+                    var key = docKey || currentDocId || detectDocId();
+                    if (!key) return;
+                    var mapCopy = {};
+                    for (var k in docStateMap) { mapCopy[k] = docStateMap[k]; }
+                    mapCopy[key] = {
+                        useInches: techBoard.useInches,
+                        showHRuler: techBoard.showHRuler,
+                        showVRuler: techBoard.showVRuler,
+                        showAngleMeter: techBoard.showAngleMeter,
+                        hLocked: hRuler.locked,
+                        hScrollLocked: hRuler.scrollLocked,
+                        hTplY: hRuler.tplY,
+                        hY: hRuler.y,
+                        hOff: hRuler.scaleOffset,
+                        vLocked: vRuler.locked,
+                        vScrollLocked: vRuler.scrollLocked,
+                        vRightHand: vRuler.rightHand,
+                        vTplX: vRuler.tplX,
+                        vX: vRuler.x,
+                        vOff: vRuler.scaleOffset,
+                        aLocked: angleMeter.locked,
+                        aTplZeroX: angleMeter.tplZeroX,
+                        aTplZeroY: angleMeter.tplZeroY,
+                        aX: angleMeter.x,
+                        aY: angleMeter.y,
+                        aFull360: angleMeter.full360
+                    };
+                    docStateMap = mapCopy;
+                }
+                function applyDocState(docKey) {
+                    var st = docStateMap[docKey];
+                    if (!st) {
+                        techBoard.useInches = false;
+                        techBoard.showHRuler = true; techBoard.showVRuler = true; techBoard.showAngleMeter = true;
+                        hRuler.locked = false; hRuler.scrollLocked = true; hRuler.tplY = 140; hRuler.x = 120; hRuler.y = 64; hRuler.scaleOffset = 0;
+                        vRuler.locked = false; vRuler.scrollLocked = true; vRuler.rightHand = false; vRuler.tplX = 160; vRuler.x = 160; vRuler.y = 0; vRuler.scaleOffset = 0;
+                        angleMeter.locked = false; angleMeter.full360 = false; angleMeter.tplZeroX = 480; angleMeter.tplZeroY = 480; angleMeter.x = 340; angleMeter.y = 264;
+                    } else {
+                        techBoard.useInches = !!st.useInches;
+                        techBoard.showHRuler = (st.showHRuler !== undefined) ? !!st.showHRuler : true;
+                        techBoard.showVRuler = (st.showVRuler !== undefined) ? !!st.showVRuler : true;
+                        techBoard.showAngleMeter = (st.showAngleMeter !== undefined) ? !!st.showAngleMeter : true;
+                        hRuler.locked = !!st.hLocked;
+                        hRuler.scrollLocked = (st.hScrollLocked !== undefined) ? !!st.hScrollLocked : true;
+                        hRuler.tplY = (typeof st.hTplY === "number") ? st.hTplY : 140;
+                        hRuler.x = 120;
+                        hRuler.y = (typeof st.hY === "number") ? st.hY : 64;
+                        hRuler.scaleOffset = (typeof st.hOff === "number") ? st.hOff : 0;
+                        vRuler.locked = !!st.vLocked;
+                        vRuler.scrollLocked = (st.vScrollLocked !== undefined) ? !!st.vScrollLocked : true;
+                        vRuler.rightHand = !!st.vRightHand;
+                        vRuler.tplX = (typeof st.vTplX === "number") ? st.vTplX : 160;
+                        vRuler.x = (typeof st.vX === "number") ? st.vX : 160;
+                        vRuler.y = 0;
+                        vRuler.scaleOffset = (typeof st.vOff === "number") ? st.vOff : 0;
+                        angleMeter.full360 = !!st.aFull360;
+                        angleMeter.locked = !!st.aLocked;
+                        angleMeter.tplZeroX = (typeof st.aTplZeroX === "number") ? st.aTplZeroX : 480;
+                        angleMeter.tplZeroY = (typeof st.aTplZeroY === "number") ? st.aTplZeroY : 480;
+                        angleMeter.x = (typeof st.aX === "number") ? st.aX : 340;
+                        angleMeter.y = (typeof st.aY === "number") ? st.aY : 264;
+                    }
+                    syncLockedTools();
+                    hCanvas.requestPaint();
+                    vCanvas.requestPaint();
+                    aCanvas.requestPaint();
+                }
+                function refreshDocContext() {
+                    var detected = detectDocId();
+                    if (detected !== currentDocId) {
+                        if (currentDocId !== "") saveDocState(currentDocId);
+                        currentDocId = detected;
+                        applyDocState(currentDocId);
+                    }
+                }
+                function samplePageRect() {
+                    if (!pageHost) pageHost = findNodeByProp(root, "pageBorderRect", 0, 5);
+                    if (pageHost && pageHost.pageBorderRect && pageHost.pageBorderRect.width > 0) {
+                        var r = pageHost.pageBorderRect;
+                        pX = r.x;
+                        pY = r.y - 150;
+                        pW = r.width;
+                        if (typeof r.height === "number" && r.height > 0) pH = r.height;
+                    }
+                }
+                function syncLockedTools() {
+                    samplePageRect();
+                    var sc = pScale;
+                    if (hRuler.locked) {
+                        hRuler.x = pX;
+                        hRuler.y = pY + hRuler.tplY * sc;
+                    }
+                    if (vRuler.locked) {
+                        vRuler.x = pX + vRuler.tplX * sc;
+                        vRuler.y = pY;
+                    }
+                    if (angleMeter.locked) {
+                        var zx = pX + angleMeter.tplZeroX * sc;
+                        var zy = pY + angleMeter.tplZeroY * sc;
+                        angleMeter.x = zx - angleMeter.zeroX * sc;
+                        angleMeter.y = zy - angleMeter.zeroY * sc;
+                    }
+                }
+                function toggleRulerLock(ruler, isHoriz) {
+                    samplePageRect();
+                    var sc = pScale;
+                    if (!ruler.locked) {
+                        if (isHoriz) ruler.tplY = (ruler.y - pY) / sc;
+                        else ruler.tplX = (ruler.x - pX) / sc;
+                        ruler.locked = true;
+                    } else {
+                        ruler.locked = false;
+                    }
+                    syncLockedTools();
+                    saveDocState(currentDocId);
+                }
+                function toggleAngleLock() {
+                    samplePageRect();
+                    var sc = pScale;
+                    var curSc = angleMeter.locked ? sc : 1.0;
+                    var zx = angleMeter.x + angleMeter.zeroX * curSc;
+                    var zy = angleMeter.y + angleMeter.zeroY * curSc;
+                    if (!angleMeter.locked) {
+                        angleMeter.tplZeroX = (zx - pX) / sc;
+                        angleMeter.tplZeroY = (zy - pY) / sc;
+                        angleMeter.locked = true;
+                        angleMeter.x = zx - angleMeter.zeroX * sc;
+                        angleMeter.y = zy - angleMeter.zeroY * sc;
+                    } else {
+                        angleMeter.locked = false;
+                        angleMeter.x = zx - angleMeter.zeroX;
+                        angleMeter.y = zy - angleMeter.zeroY;
+                    }
+                    saveDocState(currentDocId);
+                }
+                function toggleAngleMode() {
+                    samplePageRect();
+                    var sc = pScale;
+                    var curSc = angleMeter.locked ? sc : 1.0;
+                    var zx = angleMeter.x + angleMeter.zeroX * curSc;
+                    var zy = angleMeter.y + angleMeter.zeroY * curSc;
+                    var next360 = !angleMeter.full360;
+                    var nextZeroY = next360 ? (280 / 2) : (155 - 12);
+                    angleMeter.full360 = next360;
+                    angleMeter.x = zx - angleMeter.zeroX * curSc;
+                    angleMeter.y = zy - nextZeroY * curSc;
+                    if (angleMeter.locked) {
+                        angleMeter.tplZeroX = (zx - pX) / sc;
+                        angleMeter.tplZeroY = (zy - pY) / sc;
+                    }
+                    aCanvas.requestPaint();
+                    saveDocState(currentDocId);
+                }
+                function drawRulerTicks(ctx, w, h, off, isHoriz, rightEdge) {
+                    ctx.clearRect(0, 0, w, h);
+                    ctx.strokeStyle = "black";
+                    ctx.fillStyle = "black";
+                    var digitPx = Math.max(8, Math.round(15 * techBoard.pageZoom));
+                    ctx.font = "bold " + digitPx + "px sans-serif";
+                    var step = techBoard.useInches ? 14.31 : 9.015;
+                    var majorEvery = techBoard.useInches ? 16 : 10;
+                    var midEvery = techBoard.useInches ? 8 : 5;
+                    var quarterEvery = techBoard.useInches ? 4 : -1;
+                    var span = isHoriz ? w : h;
+                    var startIdx = Math.floor(-off / step) - 1;
+                    var endIdx = Math.ceil((span - off) / step) + 1;
+                    for (var i = startIdx; i <= endIdx; i++) {
+                        var pos = off + i * step;
+                        var isMaj = (i % majorEvery === 0);
+                        var isMid = (i % midEvery === 0);
+                        var isQtr = (quarterEvery > 0 && i % quarterEvery === 0);
+                        var tickLen = isMaj ? 32 : (isMid ? 22 : (isQtr ? 17 : 12));
+                        ctx.lineWidth = isMaj ? 2 : (isMid ? 1.5 : 1);
+                        ctx.beginPath();
+                        if (isHoriz) {
+                            ctx.moveTo(pos, 0); ctx.lineTo(pos, tickLen);
+                        } else if (rightEdge) {
+                            ctx.moveTo(w, pos); ctx.lineTo(w - tickLen, pos);
+                        } else {
+                            ctx.moveTo(0, pos); ctx.lineTo(tickLen, pos);
+                        }
+                        ctx.stroke();
+                        if (isMaj && i !== 0) {
+                            var lbl = (i / majorEvery).toString();
+                            if (isHoriz) ctx.fillText(lbl, pos + 4, 52);
+                            else if (rightEdge) ctx.fillText(lbl, 6, pos + 5);
+                            else ctx.fillText(lbl, 36, pos + 5);
+                        }
+                    }
+                }
+                Timer {
+                    id: zoomDebounce
+                    interval: 250
+                    repeat: false
+                    onTriggered: { techBoard.refreshDocContext(); techBoard.syncLockedTools(); hCanvas.requestPaint(); vCanvas.requestPaint(); }
+                }
+                onBoardActiveChanged: {
+                    if (boardActive) {
+                        if (!pageHost) pageHost = findNodeByProp(root, "pageBorderRect", 0, 5);
+                        if (!zoomObj) zoomObj = findNodeByProp(root, "zoomLevel", 0, 4);
+                        refreshDocContext();
+                        syncLockedTools();
+                        hCanvas.requestPaint();
+                        vCanvas.requestPaint();
+                        aCanvas.requestPaint();
+                    } else {
+                        techBoard.menuOpen = false;
+                        saveDocState(currentDocId);
+                        hGuide.visible = false;
+                        vGuide.visible = false;
+                    }
+                }
+                Connections {
+                    target: techBoard.zoomObj
+                    ignoreUnknownSignals: true
+                    function onZoomLevelChanged() { techBoard.syncLockedTools(); zoomDebounce.restart(); }
+                }
+                Timer {
+                    id: layersGuardTimer
+                    interval: 300
+                    repeat: true
+                    running: techBoard.boardActive && techBoard.menuOpen
+                    onTriggered: {
+                        try {
+                            var tb = techBoard.pageHost && techBoard.pageHost.toolbar ? techBoard.pageHost.toolbar : (root.toolbar || null);
+                            if (tb && tb.layersToolActive) { techBoard.menuOpen = false; }
+                        } catch (err) {}
+                    }
+                }
+                MouseArea {
+                    id: menuDismissArea
+                    z: 998
+                    anchors.fill: parent
+                    enabled: techBoard.boardActive && techBoard.menuOpen
+                    onClicked: { techBoard.menuOpen = false; toggleCanvas.requestPaint(); }
+                }
+                Rectangle {
+                    id: rulerToggle
+                    z: 1000
+                    x: 0
+                    y: 998
+                    width: 112
+                    height: 112
+                    radius: 0
+                    color: (techBoard.boardActive || techBoard.menuOpen) ? "#000000" : "transparent"
+                    border.width: 0
+                    Canvas {
+                        id: toggleCanvas
+                        antialiasing: false; smooth: false
+                        anchors.fill: parent
+                        onPaint: {
+                            var ctx = getContext("2d");
+                            ctx.clearRect(0, 0, width, height);
+                            var fg = (techBoard.boardActive || techBoard.menuOpen) ? "#ffffff" : "#000000";
+                            ctx.strokeStyle = fg; ctx.fillStyle = fg; ctx.lineWidth = 2.8;
+                            ctx.save(); ctx.translate(32, 67); ctx.rotate(-0.65);
+                            ctx.strokeRect(0, -7, 50, 14);
+                            for (var tx = 12; tx <= 44; tx += 8) {
+                                ctx.beginPath(); ctx.moveTo(tx, -7); ctx.lineTo(tx, (tx % 16 === 4) ? -1 : -3); ctx.stroke();
+                            }
+                            ctx.restore();
+                            ctx.save(); ctx.translate(32, 67); ctx.rotate(0.25);
+                            ctx.strokeRect(0, -7, 50, 14);
+                            for (var bx = 12; bx <= 44; bx += 8) {
+                                ctx.beginPath(); ctx.moveTo(bx, -7); ctx.lineTo(bx, (bx % 16 === 4) ? -1 : -3); ctx.stroke();
+                            }
+                            ctx.restore();
+                            ctx.beginPath(); ctx.arc(32, 67, 4.5, 0, Math.PI * 2); ctx.fill();
+                        }
+                    }
+                    Connections {
+                        target: techBoard
+                        function onBoardActiveChanged() { toggleCanvas.requestPaint(); }
+                        function onMenuOpenChanged() { toggleCanvas.requestPaint(); }
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        onClicked: {
+                            if (!techBoard.boardActive) { techBoard.boardActive = true; techBoard.menuOpen = false; }
+                            else if (!techBoard.menuOpen) { techBoard.menuOpen = true; }
+                            else { techBoard.menuOpen = false; techBoard.boardActive = false; }
+                            toggleCanvas.requestPaint();
+                        }
+                        onPressAndHold: { techBoard.menuOpen = false; techBoard.boardActive = false; toggleCanvas.requestPaint(); }
+                    }
+                }
+                Rectangle {
+                    id: rulerMenu
+                    z: 999
+                    visible: techBoard.boardActive && techBoard.menuOpen
+                    x: 112
+                    y: 844
+                    width: 394
+                    height: 266
+                    radius: 0
+                    color: "#ffffff"
+                    border.color: "#000000"
+                    border.width: 1
+                    Grid {
+                        anchors.centerIn: parent
+                        columns: 3
+                        rowSpacing: 14
+                        columnSpacing: 14
+                        Rectangle {
+                            id: vToggleBtn
+                            width: 112; height: 112; radius: 0
+                            color: techBoard.showVRuler ? "#000000" : "transparent"
+                            Canvas {
+                                id: vBtnCanvas
+                                antialiasing: false; smooth: false
+                                anchors.fill: parent
+                                onPaint: {
+                                    var ctx = getContext("2d");
+                                    ctx.clearRect(0, 0, width, height);
+                                    ctx.strokeStyle = techBoard.showVRuler ? "#ffffff" : "#000000";
+                                    ctx.lineWidth = 2.8;
+                                    ctx.strokeRect(42, 18, 28, 76);
+                                    for (var y = 28; y <= 84; y += 8) {
+                                        ctx.beginPath(); ctx.moveTo(42, y); ctx.lineTo((y % 16 === 12) ? 62 : 53, y); ctx.stroke();
+                                    }
+                                }
+                            }
+                            MouseArea { anchors.fill: parent; onClicked: { techBoard.showVRuler = !techBoard.showVRuler; vBtnCanvas.requestPaint(); techBoard.saveDocState(techBoard.currentDocId); } }
+                        }
+                        Rectangle {
+                            id: hToggleBtn
+                            width: 112; height: 112; radius: 0
+                            color: techBoard.showHRuler ? "#000000" : "transparent"
+                            Canvas {
+                                id: hBtnCanvas
+                                antialiasing: false; smooth: false
+                                anchors.fill: parent
+                                onPaint: {
+                                    var ctx = getContext("2d");
+                                    ctx.clearRect(0, 0, width, height);
+                                    ctx.strokeStyle = techBoard.showHRuler ? "#ffffff" : "#000000";
+                                    ctx.lineWidth = 2.8;
+                                    ctx.strokeRect(18, 42, 76, 28);
+                                    for (var x = 28; x <= 84; x += 8) {
+                                        ctx.beginPath(); ctx.moveTo(x, 42); ctx.lineTo(x, (x % 16 === 12) ? 62 : 53); ctx.stroke();
+                                    }
+                                }
+                            }
+                            MouseArea { anchors.fill: parent; onClicked: { techBoard.showHRuler = !techBoard.showHRuler; hBtnCanvas.requestPaint(); techBoard.saveDocState(techBoard.currentDocId); } }
+                        }
+                        Rectangle {
+                            id: aToggleBtn
+                            width: 112; height: 112; radius: 0
+                            color: techBoard.showAngleMeter ? "#000000" : "transparent"
+                            Canvas {
+                                id: aBtnCanvas
+                                antialiasing: false; smooth: false
+                                anchors.fill: parent
+                                onPaint: {
+                                    var ctx = getContext("2d");
+                                    ctx.clearRect(0, 0, width, height);
+                                    ctx.strokeStyle = techBoard.showAngleMeter ? "#ffffff" : "#000000";
+                                    ctx.lineWidth = 2.8;
+                                    ctx.beginPath();
+                                    ctx.arc(24, 86, 64, -Math.PI / 2, 0, false);
+                                    ctx.lineTo(24, 86); ctx.closePath(); ctx.stroke();
+                                    for (var deg = 15; deg <= 75; deg += 15) {
+                                        var ang = -Math.PI / 2 + (deg * Math.PI / 180);
+                                        var rIn = (deg === 45) ? 49 : 54;
+                                        ctx.beginPath();
+                                        ctx.moveTo(24 + 64 * Math.cos(ang), 86 + 64 * Math.sin(ang));
+                                        ctx.lineTo(24 + rIn * Math.cos(ang), 86 + rIn * Math.sin(ang));
+                                        ctx.stroke();
+                                    }
+                                }
+                            }
+                            MouseArea { anchors.fill: parent; onClicked: { techBoard.showAngleMeter = !techBoard.showAngleMeter; aBtnCanvas.requestPaint(); aCanvas.requestPaint(); techBoard.saveDocState(techBoard.currentDocId); } }
+                        }
+                        Rectangle {
+                            id: unitBtn
+                            width: 112; height: 112; radius: 0
+                            color: "transparent"
+                            Text {
+                                anchors.centerIn: parent
+                                text: techBoard.useInches ? "in" : "cm"
+                                color: "#000000"
+                                font.pixelSize: 32
+                            }
+                            MouseArea { anchors.fill: parent; onClicked: { techBoard.useInches = !techBoard.useInches; hCanvas.requestPaint(); vCanvas.requestPaint(); techBoard.saveDocState(techBoard.currentDocId); } }
+                        }
+                        Rectangle {
+                            id: handBtn
+                            width: 112; height: 112; radius: 0
+                            color: "transparent"
+                            Canvas {
+                                id: handCanvas
+                                antialiasing: false; smooth: false
+                                width: 112; height: 68; y: 8
+                                onPaint: {
+                                    var ctx = getContext("2d");
+                                    ctx.clearRect(0, 0, width, height);
+                                    ctx.strokeStyle = "#000000"; ctx.lineWidth = 2.6;
+                                    ctx.strokeRect(44, 10, 24, 44);
+                                    ctx.beginPath();
+                                    if (vRuler.rightHand) { ctx.moveTo(68, 22); ctx.lineTo(81, 32); ctx.lineTo(68, 42); }
+                                    else { ctx.moveTo(44, 22); ctx.lineTo(31, 32); ctx.lineTo(44, 42); }
+                                    ctx.stroke();
+                                }
+                            }
+                            Text {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 78
+                                text: vRuler.rightHand ? "Right hand" : "Left hand"
+                                color: "#000000"
+                                font.pixelSize: 15
+                            }
+                            MouseArea { anchors.fill: parent; onClicked: { vRuler.rightHand = !vRuler.rightHand; handCanvas.requestPaint(); vCanvas.requestPaint(); techBoard.saveDocState(techBoard.currentDocId); } }
+                        }
+                        Item { width: 112; height: 112 }
+                    }
+                }
+                Item {
+                    id: toolsLayer
+                    x: 0
+                    y: 150
+                    width: techBoard.width
+                    height: Math.max(0, techBoard.height - 150)
+                    clip: true
+                    visible: techBoard.boardActive && !techBoard.popoverHide
+                    Rectangle { id: hGuide; visible: false; x: 120; width: toolsLayer.width - 120; height: 2; color: "black" }
+                    Rectangle { id: vGuide; visible: false; y: 0; width: 2; height: toolsLayer.height; color: "black" }
+                    Rectangle {
+                        id: hRuler
+                        z: 1
+                        visible: techBoard.showHRuler
+                        enabled: !locked || !scrollLocked
+                        property bool locked: false
+                        property bool scrollLocked: true
+                        property real tplY: 140
+                        property real scaleOffset: 0
+                        property real activeScale: locked ? techBoard.pScale : 1.0
+                        x: 120
+                        y: 64
+                        width: locked ? 1620 : techBoard.endSpanW
+                        height: 62
+                        transformOrigin: Item.TopLeft
+                        scale: activeScale
+                        color: "transparent"
+                        border.color: "black"
+                        border.width: 2
+                        Canvas {
+                            id: hCanvas
+                            antialiasing: false; smooth: false;
+                            anchors.fill: parent
+                            onPaint: techBoard.drawRulerTicks(getContext("2d"), width, height, hRuler.scaleOffset, true, false)
+                        }
+                        MouseArea {
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.bottom: parent.bottom
+                            width: Math.min(parent.width, 1620)
+                            enabled: !hRuler.locked || !hRuler.scrollLocked
+                            property real startCoord: 0
+                            property real baseVal: 0
+                            property real targetVal: 0
+                            property double lastUpdate: 0
+                            property int mode: 0
+                            onPressed: function(m) {
+                                lastUpdate = Date.now();
+                                if (!hRuler.locked && hRuler.scrollLocked) {
+                                    mode = 1; startCoord = m.y; baseVal = hRuler.y; targetVal = baseVal;
+                                    hGuide.y = targetVal; hGuide.visible = true;
+                                } else if (!hRuler.scrollLocked) {
+                                    mode = 2; startCoord = m.x; baseVal = hRuler.scaleOffset; targetVal = baseVal;
+                                } else { mode = 0; }
+                            }
+                            onPositionChanged: function(m) {
+                                if (mode === 1) {
+                                    targetVal = Math.max(0, Math.min(toolsLayer.height - hRuler.height, baseVal + (m.y - startCoord)));
+                                    var now = Date.now();
+                                    if (now - lastUpdate > 60 && Math.abs(targetVal - hGuide.y) >= 6) { hGuide.y = targetVal; lastUpdate = now; }
+                                } else if (mode === 2) {
+                                    targetVal = baseVal + (m.x - startCoord);
+                                    var now2 = Date.now();
+                                    if (now2 - lastUpdate > 60 && Math.abs(targetVal - hRuler.scaleOffset) >= 6) {
+                                        hRuler.scaleOffset = targetVal; hCanvas.requestPaint(); lastUpdate = now2;
+                                    }
+                                }
+                            }
+                            onWheel: function(w) {
+                                if (!hRuler.scrollLocked) {
+                                    hRuler.scaleOffset += (w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x) * 0.25;
+                                    hCanvas.requestPaint();
+                                    techBoard.saveDocState(techBoard.currentDocId);
+                                }
+                            }
+                            onReleased: {
+                                if (mode === 1) { hRuler.y = targetVal; hGuide.visible = false; techBoard.saveDocState(techBoard.currentDocId); }
+                                else if (mode === 2 && targetVal !== baseVal) { hRuler.scaleOffset = targetVal; hCanvas.requestPaint(); techBoard.saveDocState(techBoard.currentDocId); }
+                                mode = 0;
+                            }
+                            onCanceled: { hGuide.visible = false; mode = 0; }
+                        }
+                    }
+                    Rectangle {
+                        id: hLockBtn
+                        z: 10
+                        visible: techBoard.showHRuler
+                        x: techBoard.clampX(hRuler.x + 16 * hRuler.activeScale, width)
+                        y: Math.max(4, Math.min(toolsLayer.height - height - 4, hRuler.y + 15 * hRuler.activeScale))
+                        width: 56
+                        height: 32
+                        radius: 4
+                        color: hRuler.locked ? "black" : "white"
+                        border.color: "black"
+                        border.width: 1.5
+                        Text { anchors.centerIn: parent; text: hRuler.locked ? "LOCK" : "MOVE"; color: hRuler.locked ? "white" : "black"; font.pixelSize: 11; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: techBoard.toggleRulerLock(hRuler, true) }
+                    }
+                    Rectangle {
+                        id: hScrollBtn
+                        z: 10
+                        visible: techBoard.showHRuler
+                        x: techBoard.clampX(Math.max(hLockBtn.x + hLockBtn.width + 6, hRuler.x + 78 * hRuler.activeScale), width)
+                        y: hLockBtn.y
+                        width: 66
+                        height: 32
+                        radius: 4
+                        color: hRuler.scrollLocked ? "black" : "white"
+                        border.color: "black"
+                        border.width: 1.5
+                        Text { anchors.centerIn: parent; text: "SCROLL"; color: hRuler.scrollLocked ? "white" : "black"; font.pixelSize: 10; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: { hRuler.scrollLocked = !hRuler.scrollLocked; techBoard.saveDocState(techBoard.currentDocId); } }
+                    }
+                    Rectangle {
+                        id: vRuler
+                        z: 1
+                        visible: techBoard.showVRuler
+                        enabled: !locked || !scrollLocked
+                        property bool locked: false
+                        property bool scrollLocked: true
+                        property bool rightHand: false
+                        property real tplX: 160
+                        property real scaleOffset: 0
+                        property real activeScale: locked ? techBoard.pScale : 1.0
+                        x: 160
+                        y: 0
+                        width: 62
+                        height: techBoard.endSpanH
+                        transformOrigin: Item.TopLeft
+                        scale: activeScale
+                        color: "transparent"
+                        border.color: "black"
+                        border.width: 2
+                        Canvas {
+                            id: vCanvas
+                            antialiasing: false; smooth: false;
+                            anchors.fill: parent
+                            onPaint: techBoard.drawRulerTicks(getContext("2d"), width, height, vRuler.scaleOffset, false, vRuler.rightHand)
+                        }
+                        MouseArea {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            height: Math.min(parent.height, 2160)
+                            enabled: !vRuler.locked || !vRuler.scrollLocked
+                            property real startCoord: 0
+                            property real baseVal: 0
+                            property real targetVal: 0
+                            property double lastUpdate: 0
+                            property int mode: 0
+                            onPressed: function(m) {
+                                lastUpdate = Date.now();
+                                if (!vRuler.locked && vRuler.scrollLocked) {
+                                    mode = 1; startCoord = m.x; baseVal = vRuler.x; targetVal = baseVal;
+                                    vGuide.x = targetVal; vGuide.visible = true;
+                                } else if (!vRuler.scrollLocked) {
+                                    mode = 2; startCoord = m.y; baseVal = vRuler.scaleOffset; targetVal = baseVal;
+                                } else { mode = 0; }
+                            }
+                            onPositionChanged: function(m) {
+                                if (mode === 1) {
+                                    targetVal = Math.max(120, Math.min(toolsLayer.width - vRuler.width, baseVal + (m.x - startCoord)));
+                                    var now = Date.now();
+                                    if (now - lastUpdate > 60 && Math.abs(targetVal - vGuide.x) >= 6) { vGuide.x = targetVal; lastUpdate = now; }
+                                } else if (mode === 2) {
+                                    targetVal = baseVal + (m.y - startCoord);
+                                    var now2 = Date.now();
+                                    if (now2 - lastUpdate > 60 && Math.abs(targetVal - vRuler.scaleOffset) >= 6) {
+                                        vRuler.scaleOffset = targetVal; vCanvas.requestPaint(); lastUpdate = now2;
+                                    }
+                                }
+                            }
+                            onWheel: function(w) {
+                                if (!vRuler.scrollLocked) {
+                                    vRuler.scaleOffset += (w.angleDelta.y !== 0 ? w.angleDelta.y : w.angleDelta.x) * 0.25;
+                                    vCanvas.requestPaint();
+                                    techBoard.saveDocState(techBoard.currentDocId);
+                                }
+                            }
+                            onReleased: {
+                                if (mode === 1) { vRuler.x = targetVal; vGuide.visible = false; techBoard.saveDocState(techBoard.currentDocId); }
+                                else if (mode === 2 && targetVal !== baseVal) { vRuler.scaleOffset = targetVal; vCanvas.requestPaint(); techBoard.saveDocState(techBoard.currentDocId); }
+                                mode = 0;
+                            }
+                            onCanceled: { vGuide.visible = false; mode = 0; }
+                        }
+                    }
+                    Rectangle {
+                        id: vLockBtn
+                        z: 10
+                        visible: techBoard.showVRuler
+                        x: techBoard.clampX(vRuler.x + 4 * vRuler.activeScale, width)
+                        y: Math.max(4, Math.min(toolsLayer.height - height - 4, vRuler.y + 78 * vRuler.activeScale))
+                        width: 56
+                        height: 32
+                        radius: 4
+                        color: vRuler.locked ? "black" : "white"
+                        border.color: "black"
+                        border.width: 1.5
+                        Text { anchors.centerIn: parent; text: vRuler.locked ? "LOCK" : "MOVE"; color: vRuler.locked ? "white" : "black"; font.pixelSize: 11; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: techBoard.toggleRulerLock(vRuler, false) }
+                    }
+                    Rectangle {
+                        id: vScrollBtn
+                        z: 10
+                        visible: techBoard.showVRuler
+                        x: (vLockBtn.x <= 126) ? techBoard.clampX(vLockBtn.x + vLockBtn.width + 6, width) : techBoard.clampX(vRuler.x, width)
+                        y: (vLockBtn.x <= 126) ? vLockBtn.y : Math.max(4, Math.min(toolsLayer.height - height - 4, Math.max(vLockBtn.y + vLockBtn.height + 6, vRuler.y + 116 * vRuler.activeScale)))
+                        width: 66
+                        height: 32
+                        radius: 4
+                        color: vRuler.scrollLocked ? "black" : "white"
+                        border.color: "black"
+                        border.width: 1.5
+                        Text { anchors.centerIn: parent; text: "SCROLL"; color: vRuler.scrollLocked ? "white" : "black"; font.pixelSize: 10; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: { vRuler.scrollLocked = !vRuler.scrollLocked; techBoard.saveDocState(techBoard.currentDocId); } }
+                    }
+                    Item {
+                        id: angleMeter
+                        z: 1
+                        visible: techBoard.showAngleMeter
+                        enabled: !locked
+                        property bool locked: false
+                        property bool full360: false
+                        property real zeroX: width / 2
+                        property real zeroY: full360 ? (height / 2) : (height - 12)
+                        property real tplZeroX: 480
+                        property real tplZeroY: 480
+                        property real activeScale: locked ? techBoard.pScale : 1.0
+                        x: 340
+                        y: 264
+                        width: 280
+                        height: full360 ? 280 : 155
+                        transformOrigin: Item.TopLeft
+                        scale: activeScale
+                        Canvas {
+                            id: aCanvas
+                            antialiasing: false; smooth: false;
+                            anchors.fill: parent
+                            onPaint: {
+                                var ctx = getContext("2d");
+                                ctx.clearRect(0, 0, width, height);
+                                var cx = angleMeter.zeroX;
+                                var cy = angleMeter.zeroY;
+                                var r = 125;
+                                ctx.strokeStyle = "black";
+                                ctx.fillStyle = "black";
+                                ctx.lineWidth = 2.5;
+                                ctx.beginPath();
+                                if (angleMeter.full360) ctx.arc(cx, cy, r, 0, Math.PI * 2, false);
+                                else { ctx.arc(cx, cy, r, Math.PI, 0, false); ctx.closePath(); }
+                                ctx.stroke();
+                                ctx.lineWidth = 1.5;
+                                ctx.beginPath();
+                                ctx.moveTo(cx - 14, cy); ctx.lineTo(cx + 14, cy);
+                                ctx.moveTo(cx, cy - 14); ctx.lineTo(cx, cy + (angleMeter.full360 ? 14 : 5));
+                                ctx.stroke();
+                                ctx.font = "bold 14px sans-serif";
+                                ctx.textAlign = "center";
+                                ctx.textBaseline = "middle";
+                                var maxDeg = angleMeter.full360 ? 355 : 180;
+                                for (var a = 0; a <= maxDeg; a += 5) {
+                                    var rad = Math.PI + (a * Math.PI / 180);
+                                    var isMajor = (a % 30 === 0);
+                                    var isMid = (a % 10 === 0);
+                                    var len = isMajor ? 28 : (isMid ? 18 : 10);
+                                    ctx.lineWidth = isMajor ? 2.2 : (isMid ? 1.5 : 1);
+                                    ctx.beginPath();
+                                    ctx.moveTo(cx + Math.cos(rad) * r, cy + Math.sin(rad) * r);
+                                    ctx.lineTo(cx + Math.cos(rad) * (r - len), cy + Math.sin(rad) * (r - len));
+                                    ctx.stroke();
+                                    if (isMajor) {
+                                        var lr = r - 44;
+                                        var lx = cx + Math.cos(rad) * lr;
+                                        var ly = cy + Math.sin(rad) * lr;
+                                        ctx.fillText(a + "°", lx, ly);
+                                    }
+                                }
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: !angleMeter.locked
+                            property real startX: 0
+                            property real startY: 0
+                            property real targetX: 340
+                            property real targetY: 264
+                            property double lastUpdate: 0
+                            onPressed: function(m) { startX = m.x; startY = m.y; targetX = angleMeter.x; targetY = angleMeter.y; lastUpdate = Date.now(); }
+                            onPositionChanged: function(m) {
+                                targetX = Math.max(120, Math.min(toolsLayer.width - angleMeter.width, angleMeter.x + (m.x - startX)));
+                                targetY = Math.max(0, Math.min(toolsLayer.height - angleMeter.height, angleMeter.y + (m.y - startY)));
+                                var now = Date.now();
+                                if (now - lastUpdate > 60 && (Math.abs(targetX - angleMeter.x) >= 6 || Math.abs(targetY - angleMeter.y) >= 6)) { angleMeter.x = targetX; angleMeter.y = targetY; lastUpdate = now; }
+                            }
+                            onReleased: { angleMeter.x = targetX; angleMeter.y = targetY; techBoard.saveDocState(techBoard.currentDocId); }
+                        }
+                    }
+                    Rectangle {
+                        id: aLockBtn
+                        z: 10
+                        visible: techBoard.showAngleMeter
+                        x: techBoard.clampX(angleMeter.x + 84 * angleMeter.activeScale, width)
+                        y: Math.max(4, Math.min(toolsLayer.height - height - 4, angleMeter.y + 84 * angleMeter.activeScale))
+                        width: 56
+                        height: 32
+                        radius: 4
+                        color: angleMeter.locked ? "black" : "white"
+                        border.color: "black"
+                        border.width: 1.5
+                        Text { anchors.centerIn: parent; text: angleMeter.locked ? "LOCK" : "MOVE"; color: angleMeter.locked ? "white" : "black"; font.pixelSize: 11; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: techBoard.toggleAngleLock() }
+                    }
+                    Rectangle {
+                        id: aModeBtn
+                        z: 10
+                        visible: techBoard.showAngleMeter
+                        x: techBoard.clampX(Math.max(aLockBtn.x + aLockBtn.width + 6, angleMeter.x + 146 * angleMeter.activeScale), width)
+                        y: aLockBtn.y
+                        width: 56
+                        height: 32
+                        radius: 4
+                        color: angleMeter.full360 ? "black" : "white"
+                        border.color: "black"
+                        border.width: 1.5
+                        Text { anchors.centerIn: parent; text: angleMeter.full360 ? "360°" : "180°"; color: angleMeter.full360 ? "white" : "black"; font.pixelSize: 11; font.bold: true }
+                        MouseArea { anchors.fill: parent; onClicked: techBoard.toggleAngleMode() }
+                    }
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
