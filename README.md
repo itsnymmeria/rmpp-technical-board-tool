@@ -17,6 +17,11 @@ A custom technical drawing board extension for the **reMarkable Paper Pro (RMPP)
    ```sh
    /home/root/xovi/start
    ```
+## Integrity / SHA-256
+
+- File: `rmpp-technical-board-tool.qmd`
+- Target OS: `3.30.0.120` (`xovi` / `qt-resource-rebuilder`)
+- SHA-256: `5cefa72564e31b07210760ec8459ac9d9c16d954c9dc32796ab547d0cef9c551`
 
 ## Uninstall
 Remove the `.qmd` file and restart `xovi`:
