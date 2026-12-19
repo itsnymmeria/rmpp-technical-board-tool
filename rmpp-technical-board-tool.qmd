@@ -103,7 +103,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         techBoard.useInches = false;
                         techBoard.showHRuler = true; techBoard.showVRuler = true; techBoard.showAngleMeter = true;
                         hRuler.locked = false; hRuler.scrollLocked = true; hRuler.tplY = 140; hRuler.x = 120; hRuler.y = 64; hRuler.scaleOffset = 0;
-                        vRuler.locked = false; vRuler.scrollLocked = true; vRuler.rightHand = false; vRuler.tplX = 160; vRuler.x = 160; vRuler.y = 0; vRuler.scaleOffset = 0;
+                        vRuler.locked = false; vRuler.scrollLocked = true; vRuler.rightHand = true; vRuler.tplX = 160; vRuler.x = 160; vRuler.y = 0; vRuler.scaleOffset = 0;
                         angleMeter.locked = false; angleMeter.full360 = false; angleMeter.tplZeroX = 480; angleMeter.tplZeroY = 480; angleMeter.x = 340; angleMeter.y = 264;
                     } else {
                         techBoard.useInches = !!st.useInches;
@@ -118,7 +118,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         hRuler.scaleOffset = (typeof st.hOff === "number") ? st.hOff : 0;
                         vRuler.locked = !!st.vLocked;
                         vRuler.scrollLocked = (st.vScrollLocked !== undefined) ? !!st.vScrollLocked : true;
-                        vRuler.rightHand = !!st.vRightHand;
+                        vRuler.rightHand = (st.vRightHand !== undefined) ? !!st.vRightHand : true;
                         vRuler.tplX = (typeof st.vTplX === "number") ? st.vTplX : 160;
                         vRuler.x = (typeof st.vX === "number") ? st.vX : 160;
                         vRuler.y = 0;
@@ -171,14 +171,40 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         angleMeter.y = zy - angleMeter.zeroY * sc;
                     }
                 }
+                function setVRulerRightHand(nextRightHand) {
+                    samplePageRect();
+                    var sc = pScale;
+                    var curSc = vRuler.locked ? sc : 1.0;
+                    var edgeScreenX = vRuler.rightHand ? (vRuler.x + vRuler.width * curSc) : vRuler.x;
+                    vRuler.rightHand = nextRightHand;
+                    var nextX = nextRightHand ? (edgeScreenX - vRuler.width * curSc) : edgeScreenX;
+                    if (vRuler.locked) {
+                        var edgeTplX = (edgeScreenX - pX) / sc;
+                        vRuler.tplX = nextRightHand ? (edgeTplX - vRuler.width) : edgeTplX;
+                        vRuler.x = pX + vRuler.tplX * sc;
+                    } else {
+                        vRuler.x = Math.max(120, Math.min(toolsLayer.width - vRuler.width, nextX));
+                    }
+                    handCanvas.requestPaint();
+                    vCanvas.requestPaint();
+                    saveDocState(currentDocId);
+                }
                 function toggleRulerLock(ruler, isHoriz) {
                     samplePageRect();
                     var sc = pScale;
                     if (!ruler.locked) {
-                        if (isHoriz) ruler.tplY = (ruler.y - pY) / sc;
-                        else ruler.tplX = (ruler.x - pX) / sc;
+                        if (isHoriz) {
+                            ruler.tplY = (ruler.y - pY) / sc;
+                        } else {
+                            var edgeX = ruler.rightHand ? (ruler.x + ruler.width) : ruler.x;
+                            ruler.tplX = ruler.rightHand ? ((edgeX - pX) / sc - ruler.width) : ((edgeX - pX) / sc);
+                        }
                         ruler.locked = true;
                     } else {
+                        if (!isHoriz && ruler.rightHand) {
+                            var unlockEdgeX = ruler.x + ruler.width * sc;
+                            ruler.x = Math.max(120, Math.min(toolsLayer.width - ruler.width, unlockEdgeX - ruler.width));
+                        }
                         ruler.locked = false;
                     }
                     syncLockedTools();
@@ -479,7 +505,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                                 color: "#000000"
                                 font.pixelSize: 15
                             }
-                            MouseArea { anchors.fill: parent; onClicked: { vRuler.rightHand = !vRuler.rightHand; handCanvas.requestPaint(); vCanvas.requestPaint(); techBoard.saveDocState(techBoard.currentDocId); } }
+                            MouseArea { anchors.fill: parent; onClicked: techBoard.setVRulerRightHand(!vRuler.rightHand) }
                         }
                         Item { width: 112; height: 112 }
                     }
@@ -487,9 +513,9 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 Item {
                     id: toolsLayer
                     x: 0
-                    y: 0
+                    y: 150
                     width: techBoard.width
-                    height: techBoard.height
+                    height: Math.max(0, techBoard.height - 150)
                     clip: true
                     visible: techBoard.boardActive && !techBoard.popoverHide
                     Rectangle { id: hGuide; visible: false; x: 120; width: toolsLayer.width - 120; height: 2; color: "black" }
@@ -604,7 +630,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         enabled: !locked || !scrollLocked
                         property bool locked: false
                         property bool scrollLocked: true
-                        property bool rightHand: false
+                        property bool rightHand: true
                         property real tplX: 160
                         property real scaleOffset: 0
                         property real activeScale: locked ? techBoard.pScale : 1.0
@@ -638,7 +664,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                                 lastUpdate = Date.now();
                                 if (!vRuler.locked && vRuler.scrollLocked) {
                                     mode = 1; startCoord = m.x; baseVal = vRuler.x; targetVal = baseVal;
-                                    vGuide.x = targetVal; vGuide.visible = true;
+                                    vGuide.x = vRuler.rightHand ? (targetVal + vRuler.width) : targetVal; vGuide.visible = true;
                                 } else if (!vRuler.scrollLocked) {
                                     mode = 2; startCoord = m.y; baseVal = vRuler.scaleOffset; targetVal = baseVal;
                                 } else { mode = 0; }
@@ -647,7 +673,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                                 if (mode === 1) {
                                     targetVal = Math.max(120, Math.min(toolsLayer.width - vRuler.width, baseVal + (m.x - startCoord)));
                                     var now = Date.now();
-                                    if (now - lastUpdate > 60 && Math.abs(targetVal - vGuide.x) >= 6) { vGuide.x = targetVal; lastUpdate = now; }
+                                    var guideX = vRuler.rightHand ? (targetVal + vRuler.width) : targetVal; if (now - lastUpdate > 60 && Math.abs(guideX - vGuide.x) >= 6) { vGuide.x = guideX; lastUpdate = now; }
                                 } else if (mode === 2) {
                                     targetVal = baseVal + (m.y - startCoord);
                                     var now2 = Date.now();
