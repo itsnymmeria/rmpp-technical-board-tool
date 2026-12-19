@@ -1,0 +1,3 @@
+SHA256 hash of D:\Downloads\rmpp-technical-board-tool\rmpp-technical-board-tool.qmd:
+5cefa72564e31b07210760ec8459ac9d9c16d954c9dc32796ab547d0cef9c551
+CertUtil: -hashfile command completed successfully.
