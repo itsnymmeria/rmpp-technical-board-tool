@@ -29,7 +29,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 property var zoomObj: null
                 property real pageZoom: (zoomObj && zoomObj.zoomLevel > 0) ? zoomObj.zoomLevel : 1.0
                 function clampX(val, w) {
-                    return Math.max(124, Math.min(techBoard.width - w - 4, val));
+                    return Math.max(4, Math.min(toolsLayer.width - w - 4, val));
                 }
                 function clampY(val, h) {
                     return Math.max(150, Math.min(techBoard.height - h - 4, val));
@@ -102,7 +102,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     if (!st) {
                         techBoard.useInches = false;
                         techBoard.showHRuler = true; techBoard.showVRuler = true; techBoard.showAngleMeter = true;
-                        hRuler.locked = false; hRuler.scrollLocked = true; hRuler.tplY = 140; hRuler.x = 120; hRuler.y = 64; hRuler.scaleOffset = 0;
+                        hRuler.x = 0;
                         vRuler.locked = false; vRuler.scrollLocked = true; vRuler.rightHand = true; vRuler.tplX = 160; vRuler.x = 160; vRuler.y = 0; vRuler.scaleOffset = 0;
                         angleMeter.locked = false; angleMeter.full360 = false; angleMeter.tplZeroX = 480; angleMeter.tplZeroY = 480; angleMeter.x = 340; angleMeter.y = 264;
                     } else {
@@ -113,7 +113,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         hRuler.locked = !!st.hLocked;
                         hRuler.scrollLocked = (st.hScrollLocked !== undefined) ? !!st.hScrollLocked : true;
                         hRuler.tplY = (typeof st.hTplY === "number") ? st.hTplY : 140;
-                        hRuler.x = 120;
+                        hRuler.x = 0;
                         hRuler.y = (typeof st.hY === "number") ? st.hY : 64;
                         hRuler.scaleOffset = (typeof st.hOff === "number") ? st.hOff : 0;
                         vRuler.locked = !!st.vLocked;
@@ -147,8 +147,8 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     if (!pageHost) pageHost = findNodeByProp(root, "pageBorderRect", 0, 5);
                     if (pageHost && pageHost.pageBorderRect && pageHost.pageBorderRect.width > 0) {
                         var r = pageHost.pageBorderRect;
-                        pX = r.x;
-                        pY = r.y - 150;
+                        pX = r.x - 112;
+                        pY = r.y;
                         pW = r.width;
                         if (typeof r.height === "number" && r.height > 0) pH = r.height;
                     }
@@ -162,7 +162,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     }
                     if (vRuler.locked) {
                         vRuler.x = pX + vRuler.tplX * sc;
-                        vRuler.y = pY;
+                        vRuler.y = Math.min(0, pY);
                     }
                     if (angleMeter.locked) {
                         var zx = pX + angleMeter.tplZeroX * sc;
@@ -183,7 +183,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         vRuler.tplX = nextRightHand ? (edgeTplX - vRuler.width) : edgeTplX;
                         vRuler.x = pX + vRuler.tplX * sc;
                     } else {
-                        vRuler.x = Math.max(120, Math.min(toolsLayer.width - vRuler.width, nextX));
+                        vRuler.x = Math.max(0, Math.min(toolsLayer.width - vRuler.width, nextX));
                     }
                     handCanvas.requestPaint();
                     vCanvas.requestPaint();
@@ -201,7 +201,9 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         }
                         ruler.locked = true;
                     } else {
-                        if (!isHoriz && ruler.rightHand) {
+                        if (isHoriz) {
+                            ruler.x = 0;
+                        } else if (ruler.rightHand) {
                             var unlockEdgeX = ruler.x + ruler.width * sc;
                             ruler.x = Math.max(120, Math.min(toolsLayer.width - ruler.width, unlockEdgeX - ruler.width));
                         }
@@ -512,13 +514,13 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 }
                 Item {
                     id: toolsLayer
-                    x: 0
-                    y: 150
-                    width: techBoard.width
-                    height: Math.max(0, techBoard.height - 150)
+                    x: 112
+                    y: 0
+                    width: Math.max(0, techBoard.width - 112)
+                    height: techBoard.height
                     clip: true
                     visible: techBoard.boardActive && !techBoard.popoverHide
-                    Rectangle { id: hGuide; visible: false; x: 120; width: toolsLayer.width - 120; height: 2; color: "black" }
+                    Rectangle { id: hGuide; visible: false; x: 0; width: toolsLayer.width; height: 2; color: "black" }
                     Rectangle { id: vGuide; visible: false; y: 0; width: 2; height: toolsLayer.height; color: "black" }
                     Rectangle {
                         id: hRuler
@@ -671,7 +673,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                             }
                             onPositionChanged: function(m) {
                                 if (mode === 1) {
-                                    targetVal = Math.max(120, Math.min(toolsLayer.width - vRuler.width, baseVal + (m.x - startCoord)));
+                                    targetVal = Math.max(0, Math.min(toolsLayer.width - vRuler.width, baseVal + (m.x - startCoord)));
                                     var now = Date.now();
                                     var guideX = vRuler.rightHand ? (targetVal + vRuler.width) : targetVal; if (now - lastUpdate > 60 && Math.abs(guideX - vGuide.x) >= 6) { vGuide.x = guideX; lastUpdate = now; }
                                 } else if (mode === 2) {
@@ -716,8 +718,8 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         id: vScrollBtn
                         z: 10
                         visible: techBoard.showVRuler
-                        x: (vLockBtn.x <= 126) ? techBoard.clampX(vLockBtn.x + vLockBtn.width + 6, width) : techBoard.clampX(vRuler.x, width)
-                        y: (vLockBtn.x <= 126) ? vLockBtn.y : Math.max(4, Math.min(toolsLayer.height - height - 4, Math.max(vLockBtn.y + vLockBtn.height + 6, vRuler.y + 116 * vRuler.activeScale)))
+                        x: (vLockBtn.x <= 6) ? techBoard.clampX(vLockBtn.x + vLockBtn.width + 6, width) : techBoard.clampX(vRuler.x, width)
+                        y: (vLockBtn.x <= 6) ? vLockBtn.y : Math.max(4, Math.min(toolsLayer.height - height - 4, Math.max(vLockBtn.y + vLockBtn.height + 6, vRuler.y + 116 * vRuler.activeScale)))
                         width: 66
                         height: 32
                         radius: 4
@@ -800,7 +802,9 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                             property double lastUpdate: 0
                             onPressed: function(m) { startX = m.x; startY = m.y; targetX = angleMeter.x; targetY = angleMeter.y; lastUpdate = Date.now(); }
                             onPositionChanged: function(m) {
-                                targetX = Math.max(120, Math.min(toolsLayer.width - angleMeter.width, angleMeter.x + (m.x - startX)));
+                                var minAX = Math.max(0, techBoard.pX);
+                                var maxAX = Math.min(toolsLayer.width - angleMeter.width, techBoard.pX + techBoard.pW - angleMeter.width);
+                                targetX = Math.max(minAX, Math.min(Math.max(minAX, maxAX), angleMeter.x + (m.x - startX)));
                                 targetY = Math.max(0, Math.min(toolsLayer.height - angleMeter.height, angleMeter.y + (m.y - startY)));
                                 var now = Date.now();
                                 if (now - lastUpdate > 60 && (Math.abs(targetX - angleMeter.x) >= 6 || Math.abs(targetY - angleMeter.y) >= 6)) { angleMeter.x = targetX; angleMeter.y = targetY; lastUpdate = now; }
