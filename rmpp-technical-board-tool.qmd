@@ -9,6 +9,54 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 width: root.width
                 height: root.height
                 z: 1
+                Timer {
+                property var tbRef: null
+                    id: stackFixTimer
+                    interval: 400
+                    repeat: false
+                    running: true
+                    onTriggered: {
+                        var uiHost = null;
+                        var tb = null;
+                        for (var i = 0; i < root.children.length; i++) {
+                            var ch = root.children[i];
+                            if (!ch || !ch.children) continue;
+                            for (var j = 0; j < ch.children.length; j++) {
+                                if (ch.children[j].toString().indexOf("ToolbarItem") !== -1) {
+                                    uiHost = ch;
+                                    tb = ch.children[j];
+                                    break;
+                                }
+                            }
+                            if (uiHost) break;
+                        }
+                        if (uiHost) {
+                            toolsLayer.parent = root;
+                            toolsLayer.z = 0;
+                            uiHost.z = 1;
+                            if (tb) {
+                                for (var m = 0; m < tb.children.length; m++) {
+                                    var tc = tb.children[m];
+                                }
+                            }
+                            if (tb) {
+                                for (var m = 0; m < tb.children.length; m++) {
+                                    var tc = tb.children[m];
+                                }
+                            }
+                            if (tb) {
+                                rulerToggle.visible = Qt.binding(function() { return tb.visible && tb.shown && tb.expanded; });
+                                rulerToggle.tbRef = tb;
+                            }
+                            rulerToggle.parent = tb ? tb : uiHost;
+                            rulerToggle.z = 1000;
+                            rulerMenu.parent = uiHost;
+                            rulerMenu.z = 999;
+                            menuDismissArea.parent = uiHost;
+                            menuDismissArea.z = 998;
+                        }
+                    }
+                }
                 property bool boardActive: false
                 property bool menuOpen: false
                 property bool popoverHide: false
@@ -334,6 +382,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 }
                 Rectangle {
                     id: rulerToggle
+                    property var tbRef: null
                     z: 1000
                     x: 0
                     y: 998
@@ -375,8 +424,16 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         anchors.fill: parent
                         onClicked: {
                             if (!techBoard.boardActive) { techBoard.boardActive = true; techBoard.menuOpen = false; }
-                            else if (!techBoard.menuOpen) { techBoard.menuOpen = true; }
-                            else { techBoard.menuOpen = false; techBoard.boardActive = false; }
+                            else if (!techBoard.menuOpen) {
+                                try {
+                                    var tbRef = rulerToggle.tbRef;
+                                    if (tbRef) {
+                                        if (typeof tbRef.closeFoldout === "function") tbRef.closeFoldout();
+                                    }
+                                } catch (e) {}
+                                techBoard.menuOpen = true;
+                            }
+                            else { techBoard.menuOpen = false; }
                             toggleCanvas.requestPaint();
                         }
                         onPressAndHold: { techBoard.menuOpen = false; techBoard.boardActive = false; toggleCanvas.requestPaint(); }
@@ -509,7 +566,37 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                             }
                             MouseArea { anchors.fill: parent; onClicked: techBoard.setVRulerRightHand(!vRuler.rightHand) }
                         }
-                        Item { width: 112; height: 112 }
+                        Rectangle {
+                            id: powerBtn
+                            width: 112; height: 112; radius: 0
+                            color: "transparent"
+                            Canvas {
+                                id: powerCanvas
+                                antialiasing: false; smooth: false
+                                anchors.fill: parent
+                                onPaint: {
+                                    var ctx = getContext("2d");
+                                    ctx.clearRect(0, 0, width, height);
+                                    ctx.strokeStyle = "#000000";
+                                    ctx.lineWidth = 3.2;
+                                    ctx.beginPath();
+                                    ctx.arc(56, 56, 22, -Math.PI * 0.28, Math.PI * 1.28, false);
+                                    ctx.stroke();
+                                    ctx.beginPath();
+                                    ctx.moveTo(56, 26);
+                                    ctx.lineTo(56, 52);
+                                    ctx.stroke();
+                                }
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                onClicked: {
+                                    techBoard.menuOpen = false;
+                                    techBoard.boardActive = false;
+                                    toggleCanvas.requestPaint();
+                                }
+                            }
+                        }
                     }
                 }
                 Item {
